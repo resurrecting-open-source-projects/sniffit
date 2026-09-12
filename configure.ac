@@ -12,20 +12,9 @@ AC_CONFIG_HEADERS([config.h])
 # Checks for programs.
 AC_PROG_CC
 
-# Checks for libraries.
-# FIXME: sniffit links with libncurses when it is available, even if it does
-# not use it because src/sn_config.h does not define INCLUDE_INTERFACE because
-# other conditions are not met.  It would be better to move that logic entirely
-# to Autoconf and to define (or not) INCLUDE_INTERFACE only here.
-AC_CHECK_LIB(ncurses, initscr)
-AC_CHECK_LIB(pcap, pcap_open_live, , [AC_MSG_ERROR([Couldn't find libpcap])])
-
-# Checks for header files.
-AC_CHECK_HEADERS([ncurses.h])
+# Checks for pcap.
+AC_CHECK_LIB([pcap], [pcap_open_live], [], [AC_MSG_ERROR([Couldn't find libpcap])])
 AC_CHECK_HEADERS([pcap.h], , AC_MSG_ERROR([pcap.h not found]))
-
-dnl Check Shared Memory support
-AC_CHECK_FUNCS(shmget)
 
 dnl exit function check
 AC_CHECK_FUNCS(atexit)
@@ -48,17 +37,49 @@ if test $ac_cv_sizeof_unsigned_short_int -ne 2; then
     AC_MSG_ERROR([unsigned short is NOT 2 bytes... quiting])
 fi
 
-AC_CHECK_SIZEOF(unsigned long int)
-if test $ac_cv_sizeof_unsigned_long_int -eq 4; then
-AC_DEFINE(USE_32_LONG_INT, 1, [none])
+AC_CHECK_SIZEOF(unsigned int)
+if test $ac_cv_sizeof_unsigned_int -eq 4; then
+    AC_DEFINE(USE_32_INT, 1, [Use unsigned int for 32-bit type])
 else
-    echo "unsigned long is NOT 4 bytes... hmmm..."
-    AC_CHECK_SIZEOF(unsigned int)
-    if test $ac_cv_sizeof_unsigned_int -ne 4; then
-        AC_MSG_ERROR([unsigned int is NOT 4 bytes either... quiting])
+    echo "Unsigned int is NOT 4 bytes... checking unsigned long?..."
+    AC_CHECK_SIZEOF(unsigned long int)
+    if test $ac_cv_sizeof_unsigned_long_int -ne 4; then
+        AC_MSG_ERROR([Unsigned long is not 4 bytes either... quitting])
     else
-        AC_DEFINE(USE_32_INT, 1, [none])
+        AC_DEFINE(USE_32_LONG_INT, 1, [Use unsigned long int for 32-bit type])
     fi
+fi
+
+# Interface support checking
+enable_interface=yes
+
+dnl Check Shared Memory support
+AC_CHECK_FUNCS([shmget], [], [
+    enable_interface=no
+    AC_MSG_NOTICE([The interactive interface requires shared memory functionality])
+])
+
+dnl Find ncurses.h and link ncurses only if all other checks pass
+if test "$enable_interface" = yes; then
+    # Checks for ncurses
+    AC_CHECK_HEADERS([ncurses.h], [
+        dnl Have header so we can now check for ncurses library
+        AC_CHECK_LIB([ncurses], [initscr], [], [
+            enable_interface=no
+            AC_MSG_NOTICE([The interactive interface requires ncurses library])
+        ])
+    ], [
+        enable_interface=no
+        AC_MSG_NOTICE([The interactive interface requires ncurses.h header])
+    ])
+fi
+
+dnl Define INCLUDE_INTERFACE or not
+if test "$enable_interface" = yes; then
+    AC_DEFINE(INCLUDE_INTERFACE, 1, [Define to 1 to enable interactive interface])
+    AC_MSG_NOTICE([Interactive interface: Enabled])
+else
+    AC_MSG_NOTICE([Interactive interface: Disabled])
 fi
 
 AC_CONFIG_FILES([Makefile src/Makefile])
